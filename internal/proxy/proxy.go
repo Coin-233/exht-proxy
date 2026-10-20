@@ -82,31 +82,31 @@ func (h *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if path == "mobile" {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(mobileAppHTML))
+		w.Write([]byte(mobileHTMLWithStats(mobileAppHTML)))
 		return
 	}
 	if path == "m-view" {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(mobileViewHTML))
+		w.Write([]byte(mobileHTMLWithStats(mobileViewHTML)))
 		return
 	}
 	if path == "viewer" {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(mobileViewerHTML))
+		w.Write([]byte(mobileHTMLWithStats(mobileViewerHTML)))
 		return
 	}
 	if strings.HasPrefix(path, "m-view/") {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(mobileViewHTML))
+		w.Write([]byte(mobileHTMLWithStats(mobileViewHTML)))
 		return
 	}
 	if strings.HasPrefix(path, "viewer/") {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(mobileViewerHTML))
+		w.Write([]byte(mobileHTMLWithStats(mobileViewerHTML)))
 		return
 	}
 

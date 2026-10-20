@@ -1,6 +1,9 @@
 package proxy
 
-import _ "embed"
+import (
+	_ "embed"
+	"strings"
+)
 
 var (
 	//go:embed assets/mobile.html
@@ -18,3 +21,7 @@ var (
 	//go:embed assets/translations.txt
 	defaultTranslations string
 )
+
+func mobileHTMLWithStats(page string) string {
+	return strings.Replace(page, "<body>", "<body data-proxy-mobile>\n"+injectedUI, 1)
+}

@@ -1,147 +1,143 @@
-
 <style>
-  #proxy-modal { display:none; position:fixed; z-index:99999; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.6); backdrop-filter: blur(3px); }
-  #proxy-modal-content { background:#34353b; margin:8% auto; padding:25px; width:90%; max-width:650px; color:#e0e0e0; border-radius:10px; box-shadow: 0 4px 15px rgba(0,0,0,0.5);}
-  .proxy-close { float:right; cursor:pointer; font-size:28px; font-weight:bold; color: #888; line-height: 20px;}
-  .proxy-close:hover { color: #fff; }
-  .proxy-hist-item { padding: 8px 0; border-bottom: 1px solid #444; display: flex; justify-content: space-between;}
-  .proxy-hist-item a { color: #8caddf; text-decoration: none; word-break: break-all; margin-right: 15px;}
-  .proxy-hist-item a:hover { text-decoration: underline; }
-  #proxy-stats-btn, .proxy-stats-btn { cursor: pointer; color: #8caddf; font-weight: bold; }
+  #proxy-modal { display:none; position:fixed; z-index:99999; inset:0; background:rgba(0,0,0,0.6); backdrop-filter:blur(3px); overflow-y:auto; overscroll-behavior:contain; padding:20px 12px; box-sizing:border-box; }
+  #proxy-modal-content { background:#34353b; margin:5vh auto; padding:25px; width:100%; max-width:650px; max-height:calc(100% - 10vh); box-sizing:border-box; display:flex; flex-direction:column; color:#e0e0e0; border-radius:10px; box-shadow:0 4px 15px rgba(0,0,0,0.5); text-align:left; font-family:sans-serif; }
+  #proxy-modal-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid #555; padding-bottom:10px; }
+  #proxy-modal-title { margin:0; font-size:20px; color:#e0e0e0; }
+  #proxy-modal .proxy-close { background:none; border:none; cursor:pointer; font-size:28px; color:#aaa; padding:4px 8px; line-height:1; }
+  #proxy-modal .proxy-close:hover { color:#fff; }
+  #proxy-modal p { font-size:15px; }
+  #proxy-total { color:#6ab0ff; font-size:20px; }
+  #proxy-modal h3 { margin:10px 0; font-size:16px; }
+  #proxy-history { min-height:0; overflow-y:auto; overscroll-behavior:contain; }
+  #proxy-modal .proxy-hist-item { padding:10px 0; border-bottom:1px solid #444; display:flex; justify-content:space-between; gap:12px; }
+  #proxy-modal .proxy-hist-item a { color:#8caddf; text-decoration:none; overflow-wrap:anywhere; min-width:0; }
+  #proxy-modal .proxy-hist-item a:hover { text-decoration:underline; }
+  #proxy-modal .proxy-hist-time { flex-shrink:0; font-size:12px; color:#aaa; text-align:right; }
+  #proxy-stats-btn, .proxy-stats-btn { cursor:pointer; color:#8caddf; font-weight:bold; }
+  .mobile-stats-footer { padding:16px 10px; border-top:1px solid #333; text-align:center; }
+  .mobile-stats-footer button { background:none; border:none; padding:10px 16px; font-size:14px; }
+  @media (max-width:600px) {
+    #proxy-modal-content { margin:2vh auto; max-height:calc(100% - 4vh); padding:18px; }
+    #proxy-modal .proxy-hist-item { flex-direction:column; gap:6px; }
+    #proxy-modal .proxy-hist-time { text-align:left; }
+  }
 </style>
 
 <div id="proxy-modal">
-  <div id="proxy-modal-content">
-    <span class="proxy-close" onclick="document.getElementById('proxy-modal').style.display='none'">&times;</span>
-    <h2 style="margin-top:0; border-bottom: 1px solid #555; padding-bottom: 10px;">您的浏览统计</h2>
-    <p style="font-size: 16px;">累计访问画廊: <b id="proxy-total" style="color:#fff; font-size:18px;">0</b> 次</p>
-    <h3 style="margin-bottom: 10px;">最近浏览记录 (Top 50)</h3>
-    <div id="proxy-history" style="max-height:400px; overflow-y:auto; padding-right: 10px;"></div>
+  <div id="proxy-modal-content" role="dialog" aria-modal="true" aria-labelledby="proxy-modal-title">
+    <div id="proxy-modal-heading">
+      <h2 id="proxy-modal-title">您的浏览统计</h2>
+      <button type="button" class="proxy-close" aria-label="关闭浏览统计">&times;</button>
+    </div>
+    <p>累计访问画廊: <b id="proxy-total">0</b> 次</p>
+    <h3>最近浏览记录 (Top 50)</h3>
+    <div id="proxy-history" aria-live="polite"></div>
   </div>
 </div>
 
 <script>
-  (async function(){
-      const data = navigator.userAgent + screen.width + "x" + screen.height + navigator.hardwareConcurrency + navigator.language;
-      const buffer = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(data));
+  (function() {
+    const modal = document.getElementById('proxy-modal');
+    const history = document.getElementById('proxy-history');
+    const total = document.getElementById('proxy-total');
+    const closeButton = modal.querySelector('.proxy-close');
+    const isMobileView = document.body.hasAttribute('data-proxy-mobile');
+    let opener;
+    let previousOverflow;
+    let requestID = 0;
+
+    // 保持与桌面视图相同的指纹算法；普通 HTTP 下仍可按 IP 查询统计。
+    const fingerprintReady = (async function() {
+      if (!globalThis.crypto || !crypto.subtle) return;
+      const data = navigator.userAgent + screen.width + 'x' + screen.height + (navigator.hardwareConcurrency || 4) + navigator.language;
+      const buffer = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data));
       const fp = Array.from(new Uint8Array(buffer)).map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
-      document.cookie = "_proxy_fp=" + fp + "; path=/; max-age=31536000";
+      document.cookie = '_proxy_fp=' + fp + '; path=/; max-age=31536000; SameSite=Lax';
+    })().catch(err => console.error('Fingerprint error:', err));
 
-      const escapeHTML = (str) => {
-          return str.replace(/[&<>'"]/g, 
-              tag => ({
-                  '&': '&amp;',
-                  '<': '&lt;',
-                  '>': '&gt;',
-                  "'": '&#39;',
-                  '"': '&quot;'
-              }[tag])
-          );
-      };
-
-      document.addEventListener('click', function(e) {
-          const btn = e.target.closest('#proxy-stats-btn');
-          if (!btn) return;
-          
-          e.preventDefault();
-          document.getElementById('proxy-modal').style.display = 'block';
-          document.getElementById('proxy-history').innerHTML = "加载中...";
-          document.getElementById('proxy-total').innerText = "...";
-          
-          fetch('/proxy-api/stats')
-              .then(r => {
-                  if (!r.ok) throw new Error('网络响应异常');
-                  return r.json();
-              })
-              .then(data => {
-                  document.getElementById('proxy-total').innerText = data.total || 0;
-                  const histDiv = document.getElementById('proxy-history');
-                  
-                  if(data.history && data.history.length > 0) {
-                      histDiv.innerHTML = data.history.map(item => 
-                          '<div class="proxy-hist-item">' + 
-                              '<a href="/' + escapeHTML(item.url) + '" target="_blank">' + escapeHTML(item.title) + '</a> ' + 
-                              '<span style="font-size:12px;color:#888;min-width:130px;text-align:right;">' + escapeHTML(item.time) + '</span>' + 
-                          '</div>'
-                      ).join('');
-                  } else {
-                      histDiv.innerHTML = "<p style='color:#aaa;'>暂无浏览记录</p>";
-                  }
-              })
-              .catch(err => {
-                  console.error("Stats Fetch Error:", err);
-                  document.getElementById('proxy-history').innerHTML = "<p style='color:#ff6b6b;'>加载失败，请稍后重试。</p>";
-              });
-      });
-  })();
-</script>
-
-<div id="proxy-modal">
-  <div id="proxy-modal-content">
-    <span class="proxy-close" onclick="document.getElementById('proxy-modal').style.display='none'">&times;</span>
-    <h2 style="margin:0 0 15px 0; border-bottom: 1px solid #444; padding-bottom: 10px; font-weight: 500;">您的浏览统计</h2>
-    <p style="font-size: 15px; color: #bbb;">累计访问画廊: <b id="proxy-total" style="color:#6ab0ff; font-size:20px; margin-left:5px;">0</b> 次</p>
-    <h3 style="margin: 20px 0 10px 0; font-size: 16px; color: #ddd;">最近浏览记录 (Top 50)</h3>
-    <div id="proxy-history"></div>
-  </div>
-</div>
-
-<script>
-  (async function() {
-    // 防止 XSS 攻击
-    const escape = (str) => {
-      if (!str) return "";
-      return String(str).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
-    };
-
-    // 生成浏览器指纹并存入 Cookie
-    const getFingerprint = async () => {
-      const data = navigator.userAgent + screen.width + "x" + screen.height + (navigator.hardwareConcurrency || 4) + navigator.language;
-      const buffer = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(data));
-      return Array.from(new Uint8Array(buffer)).map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
-    };
-
-    const fp = await getFingerprint();
-    document.cookie = "_proxy_fp=" + fp + "; path=/; max-age=31536000; SameSite=Lax";
-
-    document.addEventListener('click', async (e) => {
-      if (e.target && (e.target.id === 'proxy-stats-btn' || e.target.closest('#proxy-stats-btn'))) {
-        e.preventDefault();
-        
-        const modal = document.getElementById('proxy-modal');
-        const histDiv = document.getElementById('proxy-history');
-        const totalSpan = document.getElementById('proxy-total');
-
-        modal.style.display = 'block';
-        histDiv.innerHTML = '<p style="color:#888;">正在加载云端数据...</p>';
-
-        try {
-          const response = await fetch('/proxy-api/stats');
-          if (!response.ok) throw new Error('Network response was not ok');
-          
-          const data = await response.json();
-          totalSpan.innerText = data.total || 0;
-
-          if (data.history && data.history.length > 0) {
-		  	histDiv.innerHTML = data.history.map(item => 
-		  		'<div class="proxy-hist-item">' +
-                '<a href="/' + escape(item.url) + '" target="_blank">' + escape(item.title || '无标题') + '</a>' +
-                '<span style="font-size:12px; color:#666; min-width:130px; text-align:right;">' + escape(item.time) + '</span>' +
-            '</div>'
-        ).join('');
-    } else {
-        histDiv.innerHTML = '<p style="color:#666; text-align:center; margin-top:20px;">暂无记录</p>';
+    function closeModal() {
+      if (modal.style.display !== 'block') return;
+      modal.style.display = 'none';
+      document.body.style.overflow = previousOverflow;
+      if (opener) opener.focus();
     }
-        } catch (err) {
-          console.error("Fetch error:", err);
-          histDiv.innerHTML = '<p style="color:#ff6b6b;">加载失败, 请稍后重试</p>';
+
+    closeButton.addEventListener('click', closeModal);
+    modal.addEventListener('click', function(event) {
+      if (event.target === modal) closeModal();
+    });
+    document.addEventListener('keydown', function(event) {
+      if (modal.style.display !== 'block') return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeModal();
+      }
+      if (event.key === 'Tab') {
+        const focusable = modal.querySelectorAll('button, a[href]');
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === closeButton) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          closeButton.focus();
         }
       }
-    });
+      event.stopImmediatePropagation();
+    }, true);
 
-    // 点击遮罩层关闭模态框
-    document.getElementById('proxy-modal').onclick = function(e) {
-      if (e.target === this) this.style.display = 'none';
-    };
+    document.addEventListener('click', async function(event) {
+      const button = event.target.closest('#proxy-stats-btn');
+      if (!button) return;
+      event.preventDefault();
+      event.stopPropagation();
+      opener = button;
+      if (modal.style.display !== 'block') previousOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      modal.style.display = 'block';
+      closeButton.focus();
+      total.textContent = '...';
+      history.textContent = '正在加载数据...';
+      const currentRequest = ++requestID;
+
+      try {
+        await fingerprintReady;
+        const response = await fetch('/proxy-api/stats', { cache:'no-store' });
+        if (!response.ok) throw new Error('网络响应异常');
+        const data = await response.json();
+        if (currentRequest !== requestID) return;
+        total.textContent = data.total || 0;
+        history.replaceChildren();
+
+        if (!data.history || data.history.length === 0) {
+          history.textContent = '暂无浏览记录';
+          return;
+        }
+        data.history.forEach(item => {
+          const url = new URL('/' + item.url.replace(/^\/+/, ''), location.origin);
+          const row = document.createElement('div');
+          row.className = 'proxy-hist-item';
+          const link = document.createElement('a');
+          link.textContent = item.title || '无标题';
+          if (isMobileView) {
+            url.pathname = url.pathname.replace(/^\/g\//, '/m-view/');
+          } else {
+            link.target = '_blank';
+            link.rel = 'noopener';
+          }
+          link.href = url.pathname + url.search;
+          const time = document.createElement('span');
+          time.className = 'proxy-hist-time';
+          time.textContent = item.time || '';
+          row.append(link, time);
+          history.appendChild(row);
+        });
+      } catch (err) {
+        if (currentRequest !== requestID) return;
+        console.error('Stats Fetch Error:', err);
+        total.textContent = '—';
+        history.textContent = '加载失败，请稍后重试。';
+      }
+    }, true);
   })();
 </script>
