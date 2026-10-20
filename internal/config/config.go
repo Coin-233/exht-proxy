@@ -16,6 +16,7 @@ type Config struct {
 	WarpRetrySeconds int
 	WarpCLI          string
 	IPBanMessage     string
+	Announcement     string
 	ExSite           string
 	Port             string
 	RawCookies       string
@@ -37,6 +38,7 @@ func Load() Config {
 		banMessage = DefaultIPBanMessage
 	}
 	return Config{
+		Announcement:     os.Getenv("ANNOUNCEMENT"),
 		IPBanMessage:     banMessage,
 		WarpEnabled:      os.Getenv("WARP_ENABLED") == "1",
 		WarpProxyURL:     envDefault("WARP_PROXY_URL", "socks5://127.0.0.1:40000"),
