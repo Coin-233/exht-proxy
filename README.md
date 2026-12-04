@@ -1,5 +1,7 @@
 # exhentai 代理
 
+[![CodeFactor](https://www.codefactor.io/repository/github/coin-233/exht-proxy/badge)](https://www.codefactor.io/repository/github/coin-233/exht-proxy)
+
 代理 ex 方便没有 ex 站的用户浏览，默认屏蔽账号相关交互功能，并加入了一些小功能
 
 ## 开发与构建
