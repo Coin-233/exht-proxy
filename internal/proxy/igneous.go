@@ -12,7 +12,10 @@ func FetchIgneous(site string, cookies map[string]string) string {
 }
 
 func FetchIgneousWithClient(client *http.Client, site string, cookies map[string]string) string {
-	req, _ := http.NewRequest("GET", site+"/", nil)
+	req, err := http.NewRequest("GET", site+"/", nil)
+	if err != nil || !accountOrigin(req.URL) {
+		return ""
+	}
 
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36")
 	req.Header.Set("Referer", "https://e-hentai.org/")

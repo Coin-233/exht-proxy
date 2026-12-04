@@ -61,7 +61,7 @@ func NewProxyHandler(cfg config.Config, cookies map[string]string, store *storag
 
 func NewProxyHandlerWithClient(cfg config.Config, cookies map[string]string, store *storage.Store, client *http.Client) *ProxyHandler {
 	h := &ProxyHandler{
-		client:  client,
+		client:  proxyClient(client),
 		cookies: cookies,
 		config:  cfg,
 		store:   store,
@@ -74,6 +74,19 @@ func (h *ProxyHandler) UpdateCookie(key, value string) {
 	h.cookieMu.Lock()
 	h.cookies[key] = value
 	h.cookieMu.Unlock()
+}
+
+func (h *ProxyHandler) addAccountCookies(req *http.Request) {
+	if !accountOrigin(req.URL) {
+		return
+	}
+	h.cookieMu.RLock()
+	defer h.cookieMu.RUnlock()
+	for k, v := range h.cookies {
+		if v != "" {
+			req.AddCookie(&http.Cookie{Name: k, Value: v})
+		}
+	}
 }
 
 func (h *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -166,13 +179,7 @@ func (h *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return ""
 			}
-			h.cookieMu.RLock()
-			for k, v := range h.cookies {
-				if v != "" {
-					req.AddCookie(&http.Cookie{Name: k, Value: v})
-				}
-			}
-			h.cookieMu.RUnlock()
+			h.addAccountCookies(req)
 			req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36")
 			resp, err := h.client.Do(req)
 			if err != nil {
@@ -248,12 +255,19 @@ func (h *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// 路由判断
 	var targetURL string
 	if strings.HasPrefix(path, "hath/") {
-		parts := strings.SplitN(path, "/", 3)
-		if len(parts) >= 3 {
-			targetURL = fmt.Sprintf("https://%s/%s", parts[1], parts[2])
-		} else {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		host, resource, ok := strings.Cut(strings.TrimPrefix(r.URL.EscapedPath(), "/hath/"), "/")
+		if !ok || !validHathHost(host) {
 			http.Error(w, "Invalid hath URL", http.StatusBadRequest)
 			return
+		}
+		targetURL = "https://" + host + "/" + resource
+		if r.URL.RawQuery != "" || r.URL.ForceQuery {
+			targetURL += "?" + r.URL.RawQuery
 		}
 	} else if isTorrentPage && h.config.TorrentMode == 2 {
 		targetURL = "https://e-hentai.org/" + path
@@ -306,14 +320,12 @@ func (h *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 
 			if dltype != "" {
-				verifyReq, _ := http.NewRequest("GET", targetURL, nil)
-				h.cookieMu.RLock()
-				for k, v := range h.cookies {
-					if v != "" {
-						verifyReq.AddCookie(&http.Cookie{Name: k, Value: v})
-					}
+				verifyReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, targetURL, nil)
+				if err != nil {
+					http.Error(w, "Invalid upstream URL", http.StatusBadRequest)
+					return
 				}
-				h.cookieMu.RUnlock()
+				h.addAccountCookies(verifyReq)
 
 				verifyResp, err := h.client.Do(verifyReq)
 				isFree := false
@@ -375,19 +387,12 @@ func (h *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	h.cookieMu.RLock()
-	for k, v := range h.cookies {
-		if v != "" {
-			if isTorrentPage && h.config.TorrentMode == 2 {
-				continue
-			}
-			req.AddCookie(&http.Cookie{Name: k, Value: v})
-		}
-	}
-	h.cookieMu.RUnlock()
-
-	if isTorrentPage && h.config.TorrentMode == 2 {
+	if !accountOrigin(req.URL) {
+		req.Header.Del("Authorization")
+	} else if isTorrentPage && h.config.TorrentMode == 2 {
 		req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36")
+	} else {
+		h.addAccountCookies(req)
 	}
 
 	// 执行请求
@@ -409,7 +414,7 @@ func (h *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// 写回安全的 Header
 	for k, v := range resp.Header {
 		kl := strings.ToLower(k)
-		if kl == "content-length" || kl == "content-encoding" || kl == "transfer-encoding" || kl == "connection" || kl == "keep-alive" {
+		if kl == "set-cookie" || kl == "content-length" || kl == "content-encoding" || kl == "transfer-encoding" || kl == "connection" || kl == "keep-alive" {
 			continue
 		}
 		for _, val := range v {
