@@ -134,6 +134,11 @@ func (h *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if path == "proxy-api/redown" {
+		h.handleRedown(w, r)
+		return
+	}
+
 	// 统计用
 	if path == "proxy-api/stats" {
 		clientIP := r.RemoteAddr

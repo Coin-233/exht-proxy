@@ -47,6 +47,11 @@ TORRENT_MODE=
 ARCHIVER_MODE=
 
 COOKIES='ipb_member_id= ;ipb_pass_hash= ;hath_perks= ;sk= '
+
+// 归档下载失败时通过 /proxy-api/redown 签发的 eharchive-proxy 地址与共享校验 Token
+ARCHIVE_PROXY_URL=
+ARCHIVE_PROXY_TOKEN=
+ARCHIVE_PROXY_SIGN_TTL=3600
 ```
 
 ## 功能
